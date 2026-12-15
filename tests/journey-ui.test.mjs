@@ -246,3 +246,12 @@ test("a blocked save read still renders a fresh wagon", async () => {
   expect(j.text(".save-status")).toBe("Saving unavailable");
   expect(j.text("#decision-title")).toMatch(/small beginning/i);
 });
+
+test("the trail notice switches from a worn wagon to a low pantry after repairs", async () => {
+  const j = await openJourney({ saved: underway({ wagon: 25, food: 28 }) });
+  expect(j.text("body")).toContain("Listen to the wheels.");
+  j.click("#repair");
+  expect(j.state()).toMatchObject({ wagon: 53, food: 22, parts: 2 });
+  expect(j.text("body")).toContain("The pantry grows quiet.");
+  expect(j.text("body")).not.toContain("Listen to the wheels.");
+});

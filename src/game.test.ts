@@ -146,3 +146,47 @@ describe('weather and clamped encounter effects', () => {
     expect(decodeSave(encodeSave(s))).toEqual(s); expect(act(s, { type: 'repair' })).toEqual(s);
   });
 });
+
+describe('rare trail and persistence transitions', () => {
+  it('uses the default finite seed and rejects unknown commands without advancing', () => {
+    expect(newJourney(NaN)).toEqual(newJourney());
+    const initial = newJourney();
+    const travel = started();
+    expect(act(initial, { type: 'travel' })).toBe(initial);
+    expect(act(travel, { type: 'start' })).toBe(travel);
+    for (const command of [{ type: 'pace', value: 'gallop' }, { type: 'rations', value: 'feast' }, { type: 'unknown' }]) {
+      expect(act(travel, command as Action)).toBe(travel);
+    }
+    expect(act(travel, { type: 'heal' })).toBe(travel);
+    const crossing: Journey = { ...travel, miles: 280, pending: { kind: 'river', id: 2 } };
+    expect(act(crossing, { type: 'cross', method: 'fly' } as unknown as Action)).toBe(crossing);
+  });
+
+  it('consumes exactly one spare or dose, and names a traveler lost to fever', () => {
+    const s = started();
+    const axle: Journey = { ...s, wagon: 60, pending: { kind: 'event', id: 'axle' } };
+    const fixed = act(axle, { type: 'choice', index: 0 });
+    expect([fixed.parts, fixed.wagon, fixed.pending]).toEqual([s.parts - 1, 72, null]);
+    const noParts = { ...axle, parts: 0 };
+    expect(act(noParts, { type: 'choice', index: 0 })).toBe(noParts);
+    const fever: Journey = { ...s, party: s.party.map((p, i) => ({ ...p, health: i === 0 ? 12 : 95 })), pending: { kind: 'event', id: 'fever' } };
+    const helped = act(fever, { type: 'choice', index: 0 });
+    expect([helped.medicine, helped.party[0].health]).toEqual([s.medicine - 1, 28]);
+    const noDose = { ...fever, medicine: 0 };
+    expect(act(noDose, { type: 'choice', index: 0 })).toBe(noDose);
+    const loss = act(fever, { type: 'choice', index: 1 });
+    expect(loss.party.map(p => p.health)).toEqual([0, 95, 95, 95]);
+    expect(loss.journal.some(line => line.includes('Ada died. Their lantern'))).toBe(true);
+    const ridge: Journey = { ...s, pending: { kind: 'event', id: 'ridge' } };
+    expect(act(ridge, { type: 'choice', index: 0 }).party.map(p => p.health)).toEqual([95, 95, 95, 95]);
+  });
+
+  it('only restores markets at visited towns and remembers the second river decision', () => {
+    const base: Journey = { ...started(), miles: 540, visited: [0, 1, 2, 3] };
+    const roundTrip = (s: Journey) => decodeSave(encodeSave(s));
+    expect(roundTrip({ ...base, pending: { kind: 'river', id: 4 } })).not.toBeNull();
+    expect(roundTrip(base)).toBeNull();
+    expect(roundTrip({ ...base, market: true, visited: [0, 1, 2, 3, 4] })).toBeNull();
+    expect(roundTrip({ ...base, pending: { kind: 'town', id: 4 } as never })).toBeNull();
+  });
+});
